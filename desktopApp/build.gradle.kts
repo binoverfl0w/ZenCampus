@@ -1,4 +1,5 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -27,17 +28,26 @@ val releaseInfo = tasks.register("releaseInfo") {
 }
 sourceSets.main { resources.srcDir(releaseInfo) }
 
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
 kotlin {
-    jvmToolchain(21)
-    compilerOptions { optIn.add("kotlin.time.ExperimentalTime") }
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        optIn.add("kotlin.time.ExperimentalTime")
+    }
 }
 
 dependencies {
     implementation(project(":shared"))
-    implementation(compose.desktop.currentOs)
-    implementation(compose.material3)
+    implementation(libs.compose.runtime)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
     implementation(libs.coroutines.core)
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+    implementation(libs.coroutines.swing)
     implementation(libs.serialization.json)
     implementation(libs.ktor.core)
     implementation(libs.ktor.okhttp)
@@ -58,7 +68,7 @@ dependencies {
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.coroutines.test)
     testImplementation(libs.ktor.mock)
-    testImplementation(compose.desktop.uiTestJUnit4)
+    testImplementation(libs.compose.ui.test.junit4)
 }
 
 // JCEF's macOS native view and JOGL access AWT internals on JDK 21.

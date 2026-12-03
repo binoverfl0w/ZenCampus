@@ -11,13 +11,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import io.github.binoverfl0w.zencampus.model.*
 import io.github.binoverfl0w.zencampus.ui.*
 import io.github.binoverfl0w.zencampus.ui.design.ZenTheme
-import java.util.Locale
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -35,7 +35,7 @@ class SaveMaterialActivity : ComponentActivity() {
         val name = materialFileName(intent.getStringExtra("name").orEmpty())
         setContent {
             val settings by container.settings.collectAsState()
-            val words = Words(settings.language == AppLanguage.GERMAN || (settings.language == AppLanguage.SYSTEM && Locale.getDefault().language.startsWith("de")))
+            val words = Words(settings.language == AppLanguage.GERMAN || (settings.language == AppLanguage.SYSTEM && LocalLocale.current.language.startsWith("de")))
             val result by model.result.collectAsState()
             LaunchedEffect(result) { result?.let {
                 Toast.makeText(this@SaveMaterialActivity, words.text(if (it) "file_saved_files" else "error_storage"), Toast.LENGTH_LONG).show(); finish()

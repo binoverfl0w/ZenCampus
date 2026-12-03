@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
@@ -29,7 +30,6 @@ import io.github.binoverfl0w.zencampus.ui.design.ZenButton
 import io.github.binoverfl0w.zencampus.ui.design.ZenTheme
 import io.github.binoverfl0w.zencampus.ui.design.LocalWords
 import io.github.binoverfl0w.zencampus.ui.services.SavedSignInBar
-import java.util.Locale
 import kotlinx.coroutines.flow.first
 
 /** Official SSO in WebView, with opt-in filling on Microsoft's top-level sign-in page and no credential bridge. */
@@ -56,7 +56,7 @@ class LoginActivity : ComponentActivity() {
             val error by container.authError.collectAsState()
             val httpStatus by container.authHttpStatus.collectAsState()
             val words = Words(settings.language == AppLanguage.GERMAN ||
-                (settings.language == AppLanguage.SYSTEM && Locale.getDefault().language.startsWith("de")))
+                (settings.language == AppLanguage.SYSTEM && LocalLocale.current.language.startsWith("de")))
             ConfigureSystemBars(window, settings.theme)
             var browserError by remember { mutableStateOf(false) }
             var pageProgress by remember { mutableIntStateOf(0) }
