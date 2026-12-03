@@ -1,16 +1,28 @@
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.compose.multiplatform)
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.sqldelight)
 }
 kotlin {
     compilerOptions { optIn.add("kotlin.time.ExperimentalTime") }
-    androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+    android {
+        namespace = "io.github.binoverfl0w.zencampus.shared"
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
+        minSdk = 26
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+        androidResources { enable = true }
+    }
     jvm { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
@@ -21,29 +33,37 @@ kotlin {
         }
     }
     // Android and desktop are both JVMs: files, hashing and the crash handler are written once in jvmCommonMain.
-    applyDefaultHierarchyTemplate { common { group("jvmCommon") { withAndroidTarget(); withJvm() } } }
+    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("jvmCommon") {
+                withCompilations { it.target.platformType == KotlinPlatformType.androidJvm }
+                withJvm()
+            }
+        }
+    }
     sourceSets {
         commonMain.dependencies {
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material3)
-            implementation(compose.ui)
-            implementation(compose.components.resources)
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.ui)
+            implementation(libs.compose.components.resources)
             implementation(libs.coroutines.core)
             implementation(libs.serialization.json)
             api(libs.datetime)
             implementation(libs.ktor.core)
             implementation(libs.sql.runtime)
             implementation("com.fleeksoft.ksoup:ksoup:0.2.5")
-            implementation("app.cash.sqldelight:coroutines-extensions:2.1.0")
+            implementation(libs.sql.coroutines)
         }
         androidMain.dependencies {
             implementation(libs.ktor.okhttp)
             implementation(libs.sql.android)
         }
         iosMain.dependencies {
-            implementation("app.cash.sqldelight:native-driver:2.1.0")
-            implementation("io.ktor:ktor-client-darwin:3.2.3")
+            implementation(libs.sql.native)
+            implementation(libs.ktor.darwin)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -55,15 +75,6 @@ kotlin {
 }
 compose.resources {
     packageOfResClass = "io.github.binoverfl0w.zencampus.resources"
-}
-android {
-    namespace = "io.github.binoverfl0w.zencampus.shared"
-    compileSdk = 35
-    defaultConfig { minSdk = 26 }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
 }
 sqldelight {
     databases {
