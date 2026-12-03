@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.dp
 import io.github.binoverfl0w.zencampus.model.AppLanguage
 import io.github.binoverfl0w.zencampus.model.MaterialAction
@@ -28,7 +29,6 @@ import io.github.binoverfl0w.zencampus.ui.design.LocalWords
 import io.github.binoverfl0w.zencampus.ui.design.Symbol
 import io.github.binoverfl0w.zencampus.ui.design.ZenTheme
 import java.io.File
-import java.util.Locale
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +54,7 @@ class DocumentActivity : ComponentActivity() {
             val sync = repository?.sync?.collectAsState()?.value ?: SyncStatus()
             val saved = snapshot?.localDocuments?.firstOrNull { it.path == path }
             val words = Words(settings.language == AppLanguage.GERMAN ||
-                (settings.language == AppLanguage.SYSTEM && Locale.getDefault().language.startsWith("de")))
+                (settings.language == AppLanguage.SYSTEM && LocalLocale.current.language.startsWith("de")))
             ConfigureSystemBars(window, settings.theme)
             var failed by remember { mutableStateOf(false) }
             var fileMenu by remember { mutableStateOf(false) }

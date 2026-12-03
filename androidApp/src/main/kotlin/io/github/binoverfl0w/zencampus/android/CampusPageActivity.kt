@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -33,7 +34,6 @@ import io.github.binoverfl0w.zencampus.ui.design.ZenLink
 import io.github.binoverfl0w.zencampus.ui.design.ZenNotice
 import io.github.binoverfl0w.zencampus.ui.design.ZenTheme
 import java.io.ByteArrayInputStream
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -80,7 +80,7 @@ class CampusPageActivity : ComponentActivity() {
             var currentPage by remember { mutableStateOf(entry) }
             val vipsPage = course != null && VipsLinks.page(currentPage, course)
             val words = Words(settings.language == AppLanguage.GERMAN ||
-                settings.language == AppLanguage.SYSTEM && Locale.getDefault().language.startsWith("de"))
+                settings.language == AppLanguage.SYSTEM && LocalLocale.current.language.startsWith("de"))
             val dark = settings.theme == ThemeMode.DARK || settings.theme == ThemeMode.SYSTEM && androidx.compose.foundation.isSystemInDarkTheme()
             LaunchedEffect(ready, repository) {
                 if (!ready) return@LaunchedEffect
