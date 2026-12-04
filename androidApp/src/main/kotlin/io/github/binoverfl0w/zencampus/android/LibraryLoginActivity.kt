@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
@@ -30,7 +31,6 @@ import io.github.binoverfl0w.zencampus.ui.design.ZenButton
 import io.github.binoverfl0w.zencampus.ui.design.ZenTheme
 import io.github.binoverfl0w.zencampus.ui.design.LocalWords
 import io.github.binoverfl0w.zencampus.ui.services.SavedSignInBar
-import java.util.Locale
 import kotlinx.coroutines.flow.first
 
 class LibraryLoginActivity : ComponentActivity() {
@@ -49,7 +49,7 @@ class LibraryLoginActivity : ComponentActivity() {
             val settings by container.settings.collectAsState()
             val busy by container.libraryAuthBusy.collectAsState()
             val error by container.libraryAuthError.collectAsState()
-            val words = Words(settings.language == AppLanguage.GERMAN || settings.language == AppLanguage.SYSTEM && Locale.getDefault().language.startsWith("de"))
+            val words = Words(settings.language == AppLanguage.GERMAN || settings.language == AppLanguage.SYSTEM && LocalLocale.current.language.startsWith("de"))
             var pageError by remember { mutableStateOf(false) }
             var progress by remember { mutableIntStateOf(0) }
             ConfigureSystemBars(window, settings.theme)

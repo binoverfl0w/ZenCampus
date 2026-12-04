@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.core.view.HapticFeedbackConstantsCompat
@@ -35,7 +36,6 @@ import io.github.binoverfl0w.zencampus.ui.study.LocalIncomingShare
 import io.github.binoverfl0w.zencampus.ui.study.LocalCampusBrowser
 import io.github.binoverfl0w.zencampus.ui.study.LocalVipsReader
 import io.github.binoverfl0w.zencampus.ui.ui
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
                         startActivity(Intent(this, LoginActivity::class.java).putExtra("expired", expired))
                     }
                 }
-                ZenApp(repository, settings, network, ready, Locale.getDefault().language,
+                ZenApp(repository, settings, network, ready, LocalLocale.current.language,
                     onSignIn = { openStudySignIn(false) },
                     onAutomaticSignIn = { openStudySignIn(true) },
                     onSignOut = container::signOut,
