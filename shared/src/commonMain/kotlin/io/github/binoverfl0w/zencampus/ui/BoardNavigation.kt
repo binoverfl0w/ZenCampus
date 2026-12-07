@@ -94,6 +94,7 @@ fun destinationContext(destination: CampusDestination): String {
         route.startsWith("course:") -> words.text("courses")
         route == "book" -> words.service("book_details")
         route in setOf("coursework", "task", "assignment") -> words.study("coursework")
+        route == "exams" -> words.exam("title")
         route == "updates" -> words.text("updates")
         route == "community" -> words.text("courses")
         else -> destinationTitle(destination)

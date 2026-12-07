@@ -47,6 +47,7 @@ class SavedSignInPopup internal constructor(
         attempt = when (kind) {
             SignInKind.STUDY -> MicrosoftSignInAttempt(entry, rejection, origin, fixtureOrigin != null)
             SignInKind.LIBRARY -> LibrarySignInAttempt(entry, rejection, origin, fixtureOrigin != null)
+            SignInKind.FLEXNOW -> FlexNowSignInAttempt(entry, rejection, origin, fixtureOrigin != null)
         }
         return true
     }

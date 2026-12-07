@@ -4,6 +4,14 @@ The release notes for every version. `scripts/release_notes.sh <version>` prints
 tag's message and the GitHub release text both come from it, and the apps show that text when they offer the update.
 Keep each section plain text, one line per `-` bullet, with no links or formatting: the apps show it as is.
 
+## 0.2.0
+
+- Exams from STUDIS: connect STUDIS once to see the exams on offer with their registration windows, your registrations and your results.
+- Register for exams in the app: the exams of modules you take on DigiCampus are suggested first, and each registration shows what will be sent and is sent once after you confirm.
+- Withdraw from a registered exam in the app while STUDIS still allows it.
+- Saved sign-ins for FlexNow's own STUDIS sign-in page, next to the Microsoft and library ones.
+- Desktop: sign-in windows share one sign-on while the app runs, so signing in again to DigiCampus or STUDIS usually skips Microsoft. Long sign-in pages scroll.
+
 ## 0.1.0
 
 The first public release, for Android, Windows, Linux and macOS (Apple silicon).

@@ -13,6 +13,7 @@ import ZenShared
 import WidgetKit
 
 typealias SignInCookieVerifier = (String, @escaping (KotlinBoolean) -> KotlinUnit) -> Void
+typealias StudisPageVerifier = (IosStudisPage?, KotlinBoolean, @escaping (String?) -> KotlinUnit) -> Void
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -167,6 +168,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 final class PlatformBridge: NSObject, IosPlatform, QLPreviewControllerDataSource {
     static let refreshIdentifier = Bundle.main.bundleIdentifier! + ".refresh"
+    private let studisDataStore = WKWebsiteDataStore.nonPersistent()
     private let networkMonitor = NWPathMonitor()
     private let networkQueue = DispatchQueue(label: "io.github.binoverfl0w.zencampus.network")
     var networkConnected: Bool { networkMonitor.currentPath.status == .satisfied }
@@ -511,6 +513,27 @@ final class PlatformBridge: NSObject, IosPlatform, QLPreviewControllerDataSource
         let login = LoginViewController(kind: kind, savedSignIn: savedSignIn, words: words, verifyCookie: verifyCookie, onCookie: onCookie)
         root.present(UINavigationController(rootViewController: login), animated: true)
     }
+
+    func showStudisLogin(savedSignIns: [SavedSignInPopup], words: Words, verifyPage: @escaping StudisPageVerifier) {
+        guard let root = root, root.view.window?.windowScene?.activationState == .foregroundActive,
+              root.presentedViewController == nil else { return }
+        let login = LoginViewController(studisSignIns: savedSignIns, words: words, dataStore: studisDataStore, verifyPage: verifyPage)
+        root.present(UINavigationController(rootViewController: login), animated: true)
+    }
+
+    /// Deletes every cookie of the STUDIS sign-in store: STUDIS' own and the Microsoft and university sign-ons it holds,
+    /// so the next STUDIS sign-in, possibly of another account, starts fresh.
+    func clearStudisCookies(onComplete: @escaping () -> Void) {
+        let store = studisDataStore.httpCookieStore
+        store.getAllCookies { cookies in
+            let deletions = DispatchGroup()
+            for cookie in cookies {
+                deletions.enter()
+                store.delete(cookie) { deletions.leave() }
+            }
+            deletions.notify(queue: .main, execute: onComplete)
+        }
+    }
 }
 
 final class FolderPicker: NSObject, UIDocumentPickerDelegate {
@@ -680,16 +703,25 @@ final class VipsViewController: UIViewController, WKNavigationDelegate {
 
 final class LoginViewController: UIViewController, WKNavigationDelegate {
     private let kind: SignInKind
-    private let onCookie: (String) -> Void
+    private let onCookie: ((String) -> Void)?
     private let webView: WKWebView
-    private let savedSignIn: SavedSignInPopup?
+    private let savedSignIns: [SavedSignInPopup]
     private let words: Words
     private let verifyCookie: SignInCookieVerifier?
+    private let verifyStudisPage: StudisPageVerifier?
+    private var isStudis: Bool { verifyStudisPage != nil }
+    private var savedSignIn: SavedSignInPopup? {
+        let url = webView.url?.absoluteString ?? ""
+        return savedSignIns.first { $0.kind.origin(page: url) != nil } ?? savedSignIns.first
+    }
     private let bar = UIStackView()
+    private let status = UILabel()
+    private let statusRow = UIStackView()
     private let choose = UIButton(type: .system)
     private let add = UIButton(type: .system)
     private let edit = UIButton(type: .system)
     private var completedPage: String?
+    private var completedNavigation: WKNavigation?
     private var submitted = false
     private var checkingCookie = false
     private var lastCheckedCookie = ""
@@ -698,15 +730,28 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
     var useSignInFixture = false
     #endif
 
-    init(kind: SignInKind, savedSignIn: SavedSignInPopup?, words: Words,
-         verifyCookie: SignInCookieVerifier? = nil, onCookie: @escaping (String) -> Void) {
+    convenience init(kind: SignInKind, savedSignIn: SavedSignInPopup?, words: Words,
+                     verifyCookie: SignInCookieVerifier? = nil, onCookie: @escaping (String) -> Void) {
+        self.init(kind: kind, savedSignIns: savedSignIn.map { [$0] } ?? [], words: words, dataStore: .nonPersistent(),
+                  verifyCookie: verifyCookie, onCookie: onCookie)
+    }
+
+    convenience init(studisSignIns: [SavedSignInPopup], words: Words, dataStore: WKWebsiteDataStore,
+                     verifyPage: @escaping StudisPageVerifier) {
+        self.init(kind: .study, savedSignIns: studisSignIns, words: words, dataStore: dataStore, verifyStudisPage: verifyPage)
+    }
+
+    private init(kind: SignInKind, savedSignIns: [SavedSignInPopup], words: Words, dataStore: WKWebsiteDataStore,
+                 verifyCookie: SignInCookieVerifier? = nil, onCookie: ((String) -> Void)? = nil,
+                 verifyStudisPage: StudisPageVerifier? = nil) {
         self.kind = kind
         self.onCookie = onCookie
-        self.savedSignIn = savedSignIn
+        self.savedSignIns = savedSignIns
         self.words = words
         self.verifyCookie = verifyCookie
+        self.verifyStudisPage = verifyStudisPage
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = dataStore
         self.webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
     }
@@ -715,11 +760,19 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        title = kind == .library ? words.service(key: "library") : "DigiCampus"
+        title = isStudis ? "STUDIS" : (kind == .library ? words.service(key: "library") : "DigiCampus")
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancel))
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: words.service(key: "continue_campus"), style: .done, target: self, action: #selector(continueLogin))
 
-        let content = UIStackView(arrangedSubviews: [bar, webView])
+        status.font = .preferredFont(forTextStyle: .footnote)
+        status.adjustsFontForContentSizeCategory = true
+        status.textColor = .systemRed
+        status.numberOfLines = 0
+        statusRow.addArrangedSubview(status)
+        statusRow.isLayoutMarginsRelativeArrangement = true
+        statusRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 12, bottom: 8, trailing: 12)
+        let content = UIStackView(arrangedSubviews: [bar, statusRow, webView])
+        statusRow.isHidden = true
         content.axis = .vertical
         content.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(content)
@@ -733,7 +786,6 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
         bar.alignment = .center
         bar.isLayoutMarginsRelativeArrangement = true
         bar.layoutMargins = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
-        bar.isHidden = savedSignIn == nil
         bar.addArrangedSubview(choose)
         bar.addArrangedSubview(add)
         bar.addArrangedSubview(edit)
@@ -762,11 +814,17 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
             return
         }
         #endif
-        let start = kind == .library ? "https://opac.bibliothek.uni-augsburg.de/TouchPoint/start.do?View=uba&Language=de&device=mobile" : "https://digicampus.uni-augsburg.de/index.php"
+        let start: String
+        if isStudis {
+            start = StudisKt.STUDIS_ORIGIN + "/FN2SSS/"
+        } else {
+            start = kind == .library ? "https://opac.bibliothek.uni-augsburg.de/TouchPoint/start.do?View=uba&Language=de&device=mobile" : "https://digicampus.uni-augsburg.de/index.php"
+        }
         webView.load(URLRequest(url: URL(string: start)!))
     }
 
     private func refreshSavedSignIns() {
+        bar.isHidden = savedSignIn == nil
         guard let popup = savedSignIn else { return }
         choose.isHidden = popup.entries.isEmpty
         choose.setTitle(popup.selected.map { words.savedSignInAs(username: $0.username) } ?? words.service(key: "saved_choose"), for: .normal)
@@ -784,7 +842,7 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
     private func showSavedSignInForm(_ entry: SavedSignIn?) {
         guard let popup = savedSignIn else { return }
         let site = entry?.site ?? popup.siteForPage(url: webView.url?.absoluteString)
-        let form = SavedSignInFormController(kind: kind, site: site, entry: entry, words: words) { [weak self] username, password, label, done in
+        let form = SavedSignInFormController(kind: popup.kind, site: site, entry: entry, words: words) { [weak self] username, password, label, done in
             popup.save(site: site, username: username, password: password, label: label, id: entry?.id) { result in
                 done(result.boolValue)
                 if result.boolValue {
@@ -797,13 +855,22 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
     }
 
     private func fillSavedSignIn() {
-        guard !submitted, let url = completedPage, url == webView.url?.absoluteString,
-              let script = savedSignIn?.scriptForPage(url: url) else { return }
-        webView.evaluateJavaScript(script, in: nil, in: .defaultClient, completionHandler: nil)
+        guard !submitted, let url = completedPage, url == webView.url?.absoluteString else { return }
+        for popup in savedSignIns {
+            if let script = popup.scriptForPage(url: url) {
+                webView.evaluateJavaScript(script, in: nil, in: .defaultClient, completionHandler: nil)
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         completedPage = nil
+        completedNavigation = nil
+        if isStudis { showStudisStatus(nil) }
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if isStudis { refreshSavedSignIns() }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -814,8 +881,14 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
             return
         }
         completedPage = webView.url?.absoluteString
+        completedNavigation = navigation
         fillSavedSignIn()
-        checkSavedSignInCookie()
+        if isStudis {
+            refreshSavedSignIns()
+            checkStudisPage()
+        } else {
+            checkSavedSignInCookie()
+        }
     }
 
     @objc private func cancel() {
@@ -825,7 +898,12 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
     }
 
     private func readSessionCookie(_ completion: @escaping (String) -> Void) {
-        let target = URL(string: kind == .library ? "https://opac.bibliothek.uni-augsburg.de/TouchPoint/" : "https://digicampus.uni-augsburg.de/jsonapi.php/v1/users/me")!
+        let target: URL
+        if isStudis {
+            target = URL(string: StudisKt.STUDIS_HOME)!
+        } else {
+            target = URL(string: kind == .library ? "https://opac.bibliothek.uni-augsburg.de/TouchPoint/" : "https://digicampus.uni-augsburg.de/jsonapi.php/v1/users/me")!
+        }
         webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
             guard let self = self, !self.submitted else { return }
             let host = target.host!.lowercased()
@@ -868,6 +946,10 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
     }
 
     @objc private func continueLogin() {
+        if isStudis {
+            checkStudisPage(explicit: true)
+            return
+        }
         guard !submitted, !checkingCookie else { return }
         readSessionCookie { [weak self] header in
             guard let self, !self.submitted else { return }
@@ -878,8 +960,80 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
                 return
             }
             self.submitted = true
-            self.dismiss(animated: true) { self.onCookie(header) }
+            self.dismiss(animated: true) { self.onCookie?(header) }
         }
+    }
+
+    private func showStudisStatus(_ message: String?) {
+        status.text = message
+        statusRow.isHidden = message == nil
+    }
+
+    private func setStudisChecking(_ checking: Bool) {
+        checkingCookie = checking
+        bar.isUserInteractionEnabled = !checking
+        navigationItem.rightBarButtonItem?.isEnabled = !checking
+        navigationItem.leftBarButtonItem?.isEnabled = !checking
+        navigationController?.isModalInPresentation = checking
+    }
+
+    private func checkStudisPage(explicit: Bool = false) {
+        guard !submitted, !checkingCookie, let verifyStudisPage else { return }
+        let navigation = completedNavigation
+        func verify(_ page: IosStudisPage?) {
+            verifyStudisPage(page, KotlinBoolean(bool: explicit)) { [weak self] error in
+                guard let self, !self.submitted else { return KotlinUnit.shared }
+                self.setStudisChecking(false)
+                if error == nil {
+                    self.submitted = true
+                    self.navigationController?.presentingViewController?.dismiss(animated: true)
+                } else if self.completedNavigation !== navigation {
+                    self.checkStudisPage()
+                } else {
+                    self.showStudisStatus(error)
+                }
+                return KotlinUnit.shared
+            }
+        }
+        guard let navigation, let url = completedPage, url == webView.url?.absoluteString,
+              url.hasPrefix(StudisKt.STUDIS_HOME) else {
+            if explicit {
+                setStudisChecking(true)
+                verify(nil)
+            }
+            return
+        }
+        showStudisStatus(nil)
+        setStudisChecking(true)
+        let hints = FlexNowStudisProvider.companion.CLIENT_HINTS_SCRIPT
+        let script = "({ userAgent: navigator.userAgent, html: document.documentElement.outerHTML, hints: \(hints) })"
+        webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
+            self?.readSessionCookie { [weak self] cookie in
+                guard let self else { return }
+                guard self.completedNavigation === navigation, self.webView.url?.absoluteString == url else {
+                    self.setStudisChecking(false)
+                    self.checkStudisPage()
+                    return
+                }
+                guard let values = try? result.get() as? [String: String],
+                      let userAgent = values["userAgent"], let html = values["html"], let hints = values["hints"] else {
+                    self.setStudisChecking(false)
+                    self.showStudisStatus(self.words.failure(kind: .invalidResponse))
+                    return
+                }
+                verify(IosStudisPage(cookie: cookie, userAgent: userAgent, html: html, hints: hints))
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if isStudis && (error as NSError).code != NSURLErrorCancelled {
+            showStudisStatus(words.failure(kind: .offline))
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        self.webView(webView, didFailProvisionalNavigation: navigation, withError: error)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

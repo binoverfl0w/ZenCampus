@@ -59,6 +59,8 @@ sealed interface Screen {
     data class OfficeHours(val courseId: String) : Screen
     data class Book(val id: String) : Screen
     data object Coursework : Screen
+    /** Exam registrations, results and the exams on offer, from STUDIS. */
+    data object Exams : Screen
     data object Updates : Screen
     data object Downloads : Screen
     data object Settings : Screen
@@ -75,6 +77,7 @@ val CampusDestination.screen: Screen get() {
         route == "officehours" -> Screen.OfficeHours(courseworkCourseId)
         route == "book" -> Screen.Book(catalogueBookId)
         route == "coursework" -> Screen.Coursework
+        route == "exams" -> Screen.Exams
         route == "updates" -> Screen.Updates
         route == "downloads" -> Screen.Downloads
         route == "settings" -> Screen.Settings
@@ -194,6 +197,7 @@ data class CampusNavigation(
         return state.withHistory(listOf(state.current.copy(inboxView = view)))
     }
     fun openCoursework(): CampusNavigation = push(CampusDestination(route = "coursework"))
+    fun openExams(): CampusNavigation = push(CampusDestination(route = "exams"))
     fun openTask(courseId: String, taskId: String): CampusNavigation = push(current.copy(
         route = if (taskId.startsWith("folder:")) "assignment" else "task", folderPath = "",
         courseworkCourseId = courseId, courseworkTaskId = taskId.removePrefix("folder:")))
@@ -208,6 +212,7 @@ data class CampusNavigation(
         "catalogue" -> openTab("catalogue")
         "accounts" -> openCards()
         "coursework" -> openCoursework()
+        "exams" -> openExams()
         "updates" -> openUpdates()
         "officehours" -> openOfficeHours()
         "today" -> switchBoard(CampusBoard.STUDY).openTab("today")

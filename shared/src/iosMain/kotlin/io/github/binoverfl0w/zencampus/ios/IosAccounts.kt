@@ -5,6 +5,8 @@ import io.github.binoverfl0w.zencampus.data.*
 import io.github.binoverfl0w.zencampus.data.digicampus.*
 import io.github.binoverfl0w.zencampus.data.services.*
 import io.github.binoverfl0w.zencampus.data.study.*
+import io.github.binoverfl0w.zencampus.data.studis.FlexNowStudisProvider
+import io.github.binoverfl0w.zencampus.data.studis.StudisSession
 import io.github.binoverfl0w.zencampus.model.*
 import io.github.binoverfl0w.zencampus.ui.Words
 import io.github.binoverfl0w.zencampus.ui.service
@@ -16,6 +18,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUUID
+import kotlin.coroutines.resume
+
+/** The authenticated STUDIS page and browser identity handed over by WebKit. */
+class IosStudisPage(val cookie: String, val userAgent: String, val html: String, val hints: String)
 
 /** Implemented by the iOS host: secrets remain in Keychain and authentication in WebKit. */
 interface IosPlatform {
@@ -26,6 +32,9 @@ interface IosPlatform {
     fun deleteSecret(service: String): Boolean
     fun showLogin(kind: SignInKind, savedSignIn: SavedSignInPopup?, words: Words,
                   verifyCookie: (String, (Boolean) -> Unit) -> Unit, onCookie: (String) -> Unit)
+    fun showStudisLogin(savedSignIns: List<SavedSignInPopup>, words: Words,
+                       verifyPage: (IosStudisPage?, Boolean, (String?) -> Unit) -> Unit) {}
+    fun clearStudisCookies(onComplete: () -> Unit) = onComplete()
     fun openMaterial(path: String): Boolean
     fun shareMaterial(path: String): Boolean
     fun writeDiagnosticLine(line: String)
@@ -85,6 +94,18 @@ internal class IosAccounts(
             check(platform.writeSecret("library", json.encodeToString(IosLibrarySession(session.connectionId, session.cookie)))) { "Keychain unavailable" }
         }
         override suspend fun clearLibrary() { check(platform.deleteSecret("library")) { "Keychain unavailable" } }
+        override suspend fun saveStudis(session: StudisSession) {
+            check(platform.writeSecret("studis", json.encodeToString(session))) { "Keychain unavailable" }
+        }
+        override suspend fun clearStudis() {
+            val deleted = platform.deleteSecret("studis")
+            withContext(uiDispatcher) {
+                suspendCancellableCoroutine<Unit> { continuation ->
+                    platform.clearStudisCookies { continuation.resume(Unit) }
+                }
+            }
+            check(deleted) { "Keychain unavailable" }
+        }
         override suspend fun beforeAccountChange() { withContext(uiDispatcher) {
             platform.closePrivateReader()
             platform.clearNotification("coursework"); platform.clearNotification("updates")
@@ -108,7 +129,8 @@ internal class IosAccounts(
                     ?.takeUnless { it.account.demo }
                 val library = platform.readSecret("library")?.let { runCatching { json.decodeFromString<IosLibrarySession>(it) }.getOrNull() }
                     ?.let { LibrarySession(it.id, it.cookie) }
-                session.restore(saved, library, initializeRestoredAccount)
+                val studis = platform.readSecret("studis")?.let { runCatching { json.decodeFromString<StudisSession>(it) }.getOrNull() }
+                session.restore(saved, library, initializeRestoredAccount, studisSession = studis)
             } finally { ready = true; restored.complete(Unit) }
         }
     }
@@ -163,6 +185,33 @@ internal class IosAccounts(
 
     fun connectLibrary(words: Words = Words(false)) =
         openSignIn(SignInKind.LIBRARY, words, services.library.value.error == FailureKind.AUTHENTICATION)
+
+    fun connectStudis(words: Words, expired: Boolean) {
+        scope.launch {
+            awaitReady()
+            val account = repository?.takeUnless { it.account.demo } ?: return@launch
+            val popups = listOf(SignInKind.STUDY, SignInKind.FLEXNOW).mapNotNull { kind ->
+                session.openSavedSignIn(scope, kind, expired, words.service("saved_rejected"))
+            }
+            platform.showStudisLogin(popups, words) { page, explicit, done ->
+                scope.launch {
+                    val studis = session.studis
+                    val connected = page != null && session.withSignedIn(account) {
+                        studis.authError.value = null
+                        studis.connect(page.cookie, page.userAgent, page.html, explicit, FlexNowStudisProvider.clientHints(page.hints))
+                    } == true
+                    val error = studis.authError.value.takeIf { page != null && repository === account }
+                    done(when {
+                        connected -> null
+                        error == null || error == FailureKind.AUTHENTICATION ->
+                            if (words.german) "Melde dich zuerst bei STUDIS an und tippe dann auf Weiter."
+                            else "Finish signing in to STUDIS, then tap Continue."
+                        else -> words.failure(error)
+                    })
+                }
+            }
+        }
+    }
 
     private fun openSignIn(kind: SignInKind, words: Words, expired: Boolean) {
         scope.launch {

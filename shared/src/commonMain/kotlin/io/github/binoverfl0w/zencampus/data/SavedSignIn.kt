@@ -19,11 +19,14 @@ const val STUDY_SIGN_IN_ORIGIN = "https://login.microsoftonline.com"
 @Serializable
 enum class SignInKind(val defaultSite: String) {
     STUDY(STUDY_SIGN_IN_ORIGIN),
-    LIBRARY(LIBRARY_ORIGIN);
+    LIBRARY(LIBRARY_ORIGIN),
+    /** FlexNow's own STUDIS sign-in: the university user name (RZ-Kennung) and password. */
+    FLEXNOW(io.github.binoverfl0w.zencampus.model.STUDIS_ORIGIN);
 
     fun origin(page: String): String? = when (this) {
         STUDY -> microsoftSignInOrigin(page)
         LIBRARY -> librarySignInOrigin(page)
+        FLEXNOW -> flexNowSignInOrigin(page)
     }
 }
 

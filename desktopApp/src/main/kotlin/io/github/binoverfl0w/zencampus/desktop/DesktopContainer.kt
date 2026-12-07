@@ -9,6 +9,7 @@ import io.github.binoverfl0w.zencampus.data.services.DemoMensaProvider
 import io.github.binoverfl0w.zencampus.data.services.MyMemoryTranslator
 import io.github.binoverfl0w.zencampus.data.services.TouchPointCatalogueProvider
 import io.github.binoverfl0w.zencampus.data.study.CampusRepository
+import io.github.binoverfl0w.zencampus.data.studis.StudisSession
 import io.github.binoverfl0w.zencampus.db.CampusDatabase
 import io.github.binoverfl0w.zencampus.model.*
 import io.github.binoverfl0w.zencampus.ui.service
@@ -100,6 +101,11 @@ internal class DesktopContainer(
     val libraryAuthError get() = session.libraryAuthError
     val libraryAuthBusy get() = session.libraryAuthBusy
     val signInSession get() = session
+    /** STUDIS (exams and grades) of the signed-in account. */
+    val studis get() = session.studis
+    /** Set by the browser: forgets the sign-on its sign-in windows share. */
+    /** Deletes the shared sign-in cookies: of one origin, or all of them (null). Set by the browser once it exists. */
+    var onForgetSignIns: suspend (String?) -> Unit = {}
 
     private inner class DesktopSessionPlatform : SessionPlatform {
         override val savedSignInStore = SavedSignInStore(vault::read, vault::write, vault::clear)
@@ -121,16 +127,26 @@ internal class DesktopContainer(
             atomicPrivateWrite(File(paths.data, "digicampus-signed-out"), byteArrayOf())
         }
         override suspend fun saveLibrary(session: LibrarySession) = rememberSession("library", session)
+        override suspend fun saveStudis(session: StudisSession) = rememberSession("studis", session)
+        override suspend fun clearStudis() {
+            runCatching { vault.clear("studis") }
+            runCatching { onForgetSignIns(STUDIS_ORIGIN) }
+            atomicPrivateWrite(File(paths.data, "studis-signed-out"), byteArrayOf())
+        }
         override suspend fun clearLibrary() {
             runCatching { vault.clear("library") }
             atomicPrivateWrite(File(paths.data, "library-signed-out"), byteArrayOf())
         }
         override suspend fun beforeAccountChange() = withContext(Dispatchers.Main) { closePrivateReaders() }
         override suspend fun afterAccountChange(old: Account?, new: Account?) {
+            if (old != null && old.cacheScope != new?.cacheScope) runCatching { onForgetSignIns(null) }
             if (new != null) store.purgeExcept(setOfNotNull(new.cacheScope, services.publicScope, previewServices.publicScope,
                 session.library?.let { CampusServicesRepository.libraryScope(it.connectionId) }))
         }
-        override suspend fun afterSignOut(old: Account?) { File(paths.data, "ui-${digest(old?.cacheScope.orEmpty())}.json").delete() }
+        override suspend fun afterSignOut(old: Account?) {
+            File(paths.data, "ui-${digest(old?.cacheScope.orEmpty())}.json").delete()
+            runCatching { onForgetSignIns(null) }
+        }
     }
 
     init {
@@ -144,8 +160,9 @@ internal class DesktopContainer(
                     atomicPrivateWrite(File(paths.data, "digicampus-signed-out"), byteArrayOf())
                 }
                 val library = readSession<LibrarySession>("library")
+                val studis = readSession<StudisSession>("studis")
                 val preview = if (allowTestData && File(paths.data, "preview").exists()) SavedSession(DemoProvider().account(), "") else null
-                session.restore(saved ?: preview, library)
+                session.restore(saved ?: preview, library, studisSession = studis)
                 if (!allowTestData) File(paths.data, "preview").delete()
                 val repo = repository.value
                 if (repo != null) {
@@ -215,6 +232,10 @@ internal class DesktopContainer(
 
 
     suspend fun connectLibrary(cookie: String, explicit: Boolean): Boolean = withContext(Dispatchers.IO) { session.connectLibrary(cookie, explicit) }
+
+    suspend fun connectStudis(cookie: String, userAgent: String, startPage: String, explicit: Boolean,
+        clientHints: Map<String, String>): Boolean =
+        withContext(Dispatchers.IO) { ready.first { it }; session.studis.connect(cookie, userAgent, startPage, explicit, clientHints) }
 
     fun connectPreviewLibrary() { scope.launch { session.connectPreviewLibrary() } }
     fun disconnectLibrary(preview: Boolean, removeSavedSignIns: Boolean = true) { scope.launch {

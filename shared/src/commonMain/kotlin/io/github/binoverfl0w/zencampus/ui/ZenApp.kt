@@ -54,6 +54,8 @@ import io.github.binoverfl0w.zencampus.ui.study.CalendarScreen
 import io.github.binoverfl0w.zencampus.ui.study.LocalCampusBrowser
 import io.github.binoverfl0w.zencampus.ui.study.CourseCommunityScreen
 import io.github.binoverfl0w.zencampus.ui.study.CourseScreen
+import io.github.binoverfl0w.zencampus.ui.study.ExamsScreen
+import io.github.binoverfl0w.zencampus.data.studis.StudisRepository
 import io.github.binoverfl0w.zencampus.ui.study.CoursesScreen
 import io.github.binoverfl0w.zencampus.ui.study.CourseworkScreen
 import io.github.binoverfl0w.zencampus.ui.study.CourseworkTaskScreen
@@ -95,6 +97,8 @@ fun ZenApp(
     onAutomaticSignIn: () -> Unit = onSignIn,
     signInForeground: Boolean = false,
     signInConnected: Boolean = network.connected,
+    /** Opens the official STUDIS sign-in in the in-app browser. */
+    onConnectStudis: () -> Unit = {},
 ) {
     val german = settings.language == AppLanguage.GERMAN || (settings.language == AppLanguage.SYSTEM && systemLanguage.startsWith("de"))
     val words = remember(german) { Words(german) }
@@ -147,7 +151,8 @@ fun ZenApp(
                         }
                         CampusApp(repository, settings, network, onSignIn, signOut, onSettings, openUrl, onBackHandler,
                             services, onConnectLibrary, onDisconnectLibrary, onLibraryReminders, serviceRequest,
-                            setupAccounts, { setupAccounts = false; accountRequest = "" }, onRefreshHandler)
+                            setupAccounts, { setupAccounts = false; accountRequest = "" }, onRefreshHandler,
+                            studis = signInSession?.studis?.takeUnless { demo }, onConnectStudis = onConnectStudis)
                     }
                 }
                 if (ready) ReleasePrompts(settings, onSettings)
@@ -181,6 +186,7 @@ private fun CampusApp(
     onLibraryReminders: (Boolean) -> Unit, serviceRequest: String,
     setupAccounts: Boolean, onFinishSetup: () -> Unit,
     onRefreshHandler: ((() -> Unit)?) -> Unit,
+    studis: StudisRepository? = null, onConnectStudis: () -> Unit = {},
 ) {
     val snapshot by repository.snapshot.collectAsState()
     val sync by repository.sync.collectAsState()
@@ -262,6 +268,8 @@ private fun CampusApp(
             else if (route == null && tab == "catalogue") services?.catalogue?.search?.value?.let { state ->
                 state.query?.let { services.catalogue.search(it, state.results?.page ?: 1, true) }
             }
+            // Exams come from STUDIS alone; refreshing them does not need a Study sync.
+            else if (route == "exams") studis?.requestRefresh()
             else {
                 // Study has one refresh: pull to refresh brings all of it up to date, plus the page's own deeper content.
                 repository.requestStudySync(force = true)
@@ -280,6 +288,12 @@ private fun CampusApp(
     val status = studySyncLine(snapshot, study, network).takeIf { destination.board == CampusBoard.STUDY && !destination.global }
         ?: if (snapshot.account.demo && !destination.global) SyncLine(words.service("sample_services")) else null
     val canRefresh = !destination.global && tab != "saved" && route != "book"
+    val studisRefreshing = studis?.state?.collectAsState()?.value?.refreshing == true
+    val refreshing = when {
+        route == "exams" -> studisRefreshing
+        destination.board == CampusBoard.STUDY -> study.running
+        else -> serviceBusy
+    }
     val dueCount = remember(snapshot, now / 60_000) { courseworkAttention(snapshot, now).size }
     val unread = snapshot.messages["inbox"].orEmpty().count { !it.read }
     val hues = remember(snapshot.courses) { courseHues(snapshot.courses.map { it.id }) }
@@ -289,6 +303,7 @@ private fun CampusApp(
     val places = boardPlaces(destination, dueCount, upcomingBookings.size, libraryState?.account?.holds?.count { it.ready } ?: 0) { place ->
         when (place) {
             BoardPlace.COURSEWORK -> navigation = navigation.openCoursework()
+            BoardPlace.EXAMS -> navigation = navigation.openExams()
             BoardPlace.UPDATES -> navigation = navigation.openInbox("updates")
             BoardPlace.OFFICE_HOURS -> navigation = navigation.openOfficeHours()
             BoardPlace.DOWNLOADS -> navigation = navigation.openDownloads()
@@ -312,7 +327,7 @@ private fun CampusApp(
                         pinned = if (destination.board == CampusBoard.STUDY) snapshot.courses.filter { it.id in snapshot.preferences.pinnedCourses } else emptyList(),
                         onCourse = openCourse,
                         status = status, onRefresh = if (canRefresh) refresh else null,
-                        refreshEnabled = !serviceBusy, refreshing = if (destination.board == CampusBoard.STUDY) study.running else serviceBusy,
+                        refreshEnabled = !serviceBusy, refreshing = refreshing,
                         onSearch = { searching = true })
                 },
                 topBar = {
@@ -322,7 +337,7 @@ private fun CampusApp(
                         onRefresh = if (canRefresh) refresh else null,
                         refreshEnabled = !serviceBusy,
                         onSettings = { navigation = navigation.openSettings() },
-                        status = status, refreshing = if (destination.board == CampusBoard.STUDY) study.running else serviceBusy,
+                        status = status, refreshing = refreshing,
                         onSearch = { searching = true })
                     if (destination.board == CampusBoard.STUDY && !destination.global) CampusContentFrame {
                         SyncErrorBanner(sync, onSignIn, refresh, { repository.dismissErrors() })
@@ -330,7 +345,7 @@ private fun CampusApp(
                 },
                 bottomBar = { BoardSections(destination, if (unread > 0) mapOf("messages" to "$unread") else emptyMap()) { navigation = navigation.openTab(it) } },
                 onRefresh = if (canRefresh && !wide) refresh else null,
-                refreshing = if (destination.board == CampusBoard.STUDY) study.running else serviceBusy,
+                refreshing = refreshing,
             ) {
                         when (val screen = destination.screen) {
                             is Screen.OfficeHours -> holder.SaveableStateProvider("officehours:${screen.courseId}") {
@@ -353,6 +368,15 @@ private fun CampusApp(
                                 CourseworkScreen(snapshot, repository, sync,
                                     { courseId, taskId -> navigation = navigation.openTask(courseId, taskId) },
                                     { navigation = navigation.openCourse(it).openCourseTab(3) })
+                            }
+                            Screen.Exams -> holder.SaveableStateProvider("exams") {
+                                if (studis != null) {
+                                    val examState by studis.state.collectAsState()
+                                    val connecting by studis.authBusy.collectAsState()
+                                    ExamsScreen(examState, snapshot.courses, connecting, now, onConnectStudis,
+                                        studis::requestRefresh, { onOpenUrl("$STUDIS_ORIGIN/FN2SSS/") },
+                                        studis::requestDisconnect, studis::examOptions, studis::register)
+                                } else EmptyMoment(words.exam("title"), words.exam("connect_body"))
                             }
                             is Screen.Assignment -> holder.SaveableStateProvider("assignment:${screen.folderId}") {
                                 AssignmentFolderScreen(screen.courseId, screen.folderId, snapshot, repository, sync, onOpenUrl,

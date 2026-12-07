@@ -33,6 +33,7 @@ import io.github.binoverfl0w.zencampus.data.services.DemoMensaProvider
 import io.github.binoverfl0w.zencampus.data.services.MyMemoryTranslator
 import io.github.binoverfl0w.zencampus.data.services.TouchPointCatalogueProvider
 import io.github.binoverfl0w.zencampus.data.study.CampusRepository
+import io.github.binoverfl0w.zencampus.data.studis.StudisSession
 import io.github.binoverfl0w.zencampus.db.CampusDatabase
 import io.github.binoverfl0w.zencampus.model.*
 import io.github.binoverfl0w.zencampus.ui.AppMaintenance
@@ -108,6 +109,11 @@ class AppContainer(private val context: Context, private val log: FileLogSink? =
     val libraryAuthBusy: StateFlow<Boolean> get() = session.libraryAuthBusy
     val libraryAuthError: StateFlow<FailureKind?> get() = session.libraryAuthError
     val signInSession get() = session
+    /** STUDIS (exams and grades) of the signed-in account. */
+    val studis get() = session.studis
+    suspend fun connectStudis(cookie: String, userAgent: String, startPage: String, explicit: Boolean,
+        clientHints: Map<String, String>): Boolean =
+        withContext(Dispatchers.IO) { _ready.first { it }; session.studis.connect(cookie, userAgent, startPage, explicit, clientHints) }
 
     private inner class AndroidSessionPlatform : SessionPlatform {
         override val savedSignInStore = SavedSignInStore(secure::readSecret, secure::writeSecret, secure::deleteSecret)
@@ -115,6 +121,11 @@ class AppContainer(private val context: Context, private val log: FileLogSink? =
         override suspend fun clearAccount() = secure.clear()
         override suspend fun saveLibrary(session: LibrarySession) = secure.writeLibrary(session)
         override suspend fun clearLibrary() = secure.clearLibrary()
+        override suspend fun saveStudis(session: StudisSession) = secure.writeSecret("studis", json.encodeToString(StudisSession.serializer(), session))
+        override suspend fun clearStudis() = withContext(Dispatchers.Main) {
+            secure.deleteSecret("studis")
+            clearOriginCookies(STUDIS_ORIGIN, listOf("/", "/FN2SSS", "/FN2SSS/", "/FN2AUTH", "/FN2AUTH/"))
+        }
         override suspend fun afterAccountChange(old: Account?, new: Account?) {
             if (old != null && old.cacheScope != new?.cacheScope) {
                 // Notices of the previous account must not survive it.
@@ -164,6 +175,7 @@ class AppContainer(private val context: Context, private val log: FileLogSink? =
             val saved = restored?.takeUnless { it.account.demo }
             if (restored?.account?.demo == true) secure.clear()
             val library = secure.readLibrary()
+            val studis = runCatching { secure.readSecret("studis")?.let { json.decodeFromString(StudisSession.serializer(), it) } }.getOrNull()
             val preserved = mutableSetOf(campusServices.publicScope, previewServices.publicScope)
             saved?.let { preserved.add(it.account.cacheScope) }
             library?.let { preserved.add(CampusServicesRepository.libraryScope(it.connectionId)) }
@@ -176,7 +188,7 @@ class AppContainer(private val context: Context, private val log: FileLogSink? =
             } else {
                 materials.clearAll()
             }
-            session.restore(saved, library)
+            session.restore(saved, library, studisSession = studis)
             _ready.value = true
             crashes.start()
             updates.start()

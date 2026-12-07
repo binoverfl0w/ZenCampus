@@ -31,7 +31,13 @@ internal val LocalSignInFields = staticCompositionLocalOf<@Composable (SignInKin
     }
 }
 
-fun Words.savedSignInUsername(kind: SignInKind) = service(if (kind == SignInKind.STUDY) "saved_email" else "saved_library_number")
+fun Words.savedSignInUsername(kind: SignInKind) = service(when (kind) {
+    SignInKind.STUDY -> "saved_email"; SignInKind.LIBRARY -> "saved_library_number"; SignInKind.FLEXNOW -> "saved_rz_username"
+})
+/** Where a saved sign-in is used, as a heading. */
+fun Words.savedSignInPlace(kind: SignInKind) = when (kind) {
+    SignInKind.STUDY -> service("study_board"); SignInKind.LIBRARY -> service("library"); SignInKind.FLEXNOW -> "STUDIS (FlexNow)"
+}
 fun Words.savedSignInAs(username: String) = service("saved_as").replace("%s", username)
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -175,7 +181,7 @@ internal fun SavedSignInsSection(store: SavedSignInStore) {
         for (kind in SignInKind.entries) {
             val matching = entries.filter { it.kind == kind }
             if (matching.isEmpty()) continue
-            Text(words.service(if (kind == SignInKind.STUDY) "study_board" else "library"), style = MaterialTheme.typography.titleSmall)
+            Text(words.savedSignInPlace(kind), style = MaterialTheme.typography.titleSmall)
             for (entry in matching) {
                 Spacer(Modifier.height(8.dp))
                 Text(entry.username, style = MaterialTheme.typography.bodyMedium)

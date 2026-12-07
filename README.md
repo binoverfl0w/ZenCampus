@@ -36,6 +36,11 @@ pinned courses instead. The header search finds courses, files, places and catal
 - **Calendar**: the week and the semester, with lecture periods and holidays. It exports to an `.ics` file, a one-time
   copy rather than a live subscription.
 - **Office hours** lists the consultation slots of your lecturers and tutors and books or cancels them.
+- **Exams** come from STUDIS, the university's exam administration. Connect STUDIS once (the same university sign-in)
+  to see the exams on offer with their registration windows, your registrations and your results. The exams of modules
+  you take on DigiCampus are listed first, and you can register for them, or withdraw while STUDIS allows it, in the
+  app: it shows the exam, date, examiner and module group, and sends the request once after you confirm. STUDIS sessions end after about half
+  an hour without use; the app then asks you to sign in again.
 - **Files** open in the app (PDFs) or in an installed reader. **Sync** copies a whole course into a folder on the
   device, by default `Downloads/ZenCampus/<course>`, keeping the DigiCampus folders. Later syncs fetch only new or
   changed files, and files removed from DigiCampus stay in your folder. Files over 100 MB and Vips sheets are skipped;
@@ -64,7 +69,7 @@ Message attachments and forwarding, new forum threads, interactive Courseware bl
 waiting lists, exercise-group changes, surveys and plugins such as getFeedback! or coLearn!, recordings, external
 learning tools, and editing the DigiCampus calendar. For these, **Open in DigiCampus** opens the official page in the
 signed-in in-app browser. Placing or cancelling library reservations stays on the library website. Exams and grades
-belong to STUDIS, which the app does not cover.
+are read from STUDIS; data sheets (Datenblatt) and exams of other programmes stay on STUDIS.
 
 ## Signing in
 

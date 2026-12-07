@@ -4,6 +4,8 @@ import io.github.binoverfl0w.zencampus.data.digicampus.DigiCampusProvider
 import io.github.binoverfl0w.zencampus.data.services.CampusServicesRepository
 import io.github.binoverfl0w.zencampus.data.services.DemoLibraryProvider
 import io.github.binoverfl0w.zencampus.data.services.TouchPointLibraryProvider
+import io.github.binoverfl0w.zencampus.data.studis.StudisRepository
+import io.github.binoverfl0w.zencampus.data.studis.StudisSession
 import io.github.binoverfl0w.zencampus.data.study.CampusRepository
 import io.github.binoverfl0w.zencampus.model.*
 import io.ktor.client.HttpClient
@@ -47,6 +49,9 @@ interface SessionPlatform {
     }
     /** After disconnecting the library: forget its cookies and reminders. */
     suspend fun afterLibraryDisconnect() {}
+    /** Remembers the STUDIS session in secure storage; it belongs to the signed-in account. */
+    suspend fun saveStudis(session: StudisSession) {}
+    suspend fun clearStudis() {}
 }
 
 /**
@@ -80,9 +85,12 @@ class CampusSession(
     val savedSignIns get() = platform.savedSignInStore
     var library: LibrarySession? = null
         private set
+    /** STUDIS (exams and grades) for the signed-in account; never for the sample account. */
+    val studis = StudisRepository(scope, client, store, platform::saveStudis, platform::clearStudis)
 
     /** Startup: reattach the remembered library connection and account, without contacting either service. */
-    suspend fun restore(account: SavedSession?, librarySession: LibrarySession?, initializeAccount: Boolean = true) {
+    suspend fun restore(account: SavedSession?, librarySession: LibrarySession?, initializeAccount: Boolean = true,
+        studisSession: StudisSession? = null) {
         libraryLock.withLock {
             library = librarySession
             if (librarySession != null) services.attachLibrary(librarySession.connectionId, libraryProvider(librarySession))
@@ -90,6 +98,7 @@ class CampusSession(
         accountLock.withLock {
             trySavedSignIn { savedSignIns?.load(account?.account?.takeUnless { it.demo }?.cacheScope) }
             if (account != null) activate(account, initializeAccount)
+            studis.attach(account?.account?.takeUnless { it.demo }?.cacheScope, studisSession)
         }
     }
 
@@ -134,6 +143,8 @@ class CampusSession(
             _repository.value = null; saved = null; cookie = null
         }, finish = { old?.close(purge = true) })
         if (old?.account?.demo == true) previewServices.disconnectLibrary()
+        runCatching { studis.disconnect() }.onFailure { ZenLog.warn("session", "STUDIS session could not be forgotten", it) }
+        studis.attach(null, null)
         authError.value = null; authHttpStatus.value = null
         platform.afterSignOut(old?.account)
         platform.afterAccountChange(old?.account, null)
@@ -208,6 +219,11 @@ class CampusSession(
             _repository.value = null
             old?.let { it.close(purge = it.account.cacheScope != next.account.cacheScope) }
         }, finish = { activate(next) })
+        // Signing in again to the same account keeps its STUDIS connection; another account never inherits it.
+        val scope = next.account.takeUnless { it.demo }?.cacheScope
+        if (old?.account?.cacheScope != next.account.cacheScope)
+            runCatching { studis.disconnect() }.onFailure { ZenLog.warn("session", "STUDIS session could not be forgotten", it) }
+        studis.attach(scope, null)
         platform.afterAccountChange(old?.account, next.account)
     }
 

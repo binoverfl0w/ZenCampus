@@ -28,7 +28,7 @@ data class LogLine(val time: Long, val level: LogLevel, val tag: String, val mes
 object LogScrubber {
     private val rules: List<Pair<Regex, String>> = listOf(
         Regex("""(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+""") to "Bearer <redacted>",
-        Regex("""(?i)\b(cookie|set-cookie|authorization|token|access_token|password|passwd|secret|session|sessionid|seminar_session|sid|auth|key|sentry_key)(\s*[:=]\s*)[^\s;,&]+""") to "$1$2<redacted>",
+        Regex("""(?i)\b(cookie|set-cookie|authorization|token|access_token|password|passwd|secret|session|sessionid|jsessionid|seminar_session|sid|auth|key|sentry_key)(\s*[:=]\s*)[^\s;,&]+""") to "$1$2<redacted>",
         Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""") to "<email>",
         Regex("""\b(https?://[^\s?#"'<>]+)[?#][^\s"'<>]*""") to "$1?<query>",
         Regex("""\bcontent://[^\s"'<>]+""") to "content://<uri>",

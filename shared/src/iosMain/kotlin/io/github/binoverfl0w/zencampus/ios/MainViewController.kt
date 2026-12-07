@@ -121,6 +121,7 @@ fun MainViewController(platform: IosPlatform, runtime: IosRuntime): UIViewContro
         onOpenUrl = openUrl,
         services = if (activeRepository?.account?.demo == true) accounts.previewServices else services,
         onConnectLibrary = { if (accounts.repository?.account?.demo == true) accounts.connectPreviewLibrary() else accounts.connectLibrary(runtime.words()) },
+        onConnectStudis = { accounts.connectStudis(runtime.words(), expired = accounts.signInSession.studis.state.value.sessionExpired) },
         onDisconnectLibrary = { removeSaved -> if (accounts.repository?.account?.demo == true) accounts.disconnectPreviewLibrary() else accounts.disconnectLibrary(removeSaved) },
         onLibraryReminders = { enabled ->
             runtime.cancelBackground()

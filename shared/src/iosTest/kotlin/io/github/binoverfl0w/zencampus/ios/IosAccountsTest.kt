@@ -6,9 +6,11 @@ import io.github.binoverfl0w.zencampus.data.*
 import io.github.binoverfl0w.zencampus.data.digicampus.*
 import io.github.binoverfl0w.zencampus.data.services.*
 import io.github.binoverfl0w.zencampus.data.study.*
+import io.github.binoverfl0w.zencampus.data.studis.StudisSession
 import io.github.binoverfl0w.zencampus.db.CampusDatabase
 import io.github.binoverfl0w.zencampus.model.AppSettings
 import io.github.binoverfl0w.zencampus.model.Account
+import io.github.binoverfl0w.zencampus.model.STUDIS_HOME
 import io.github.binoverfl0w.zencampus.model.vipsSheetsUrl
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -16,8 +18,13 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
+import io.ktor.http.parseQueryString
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
 
@@ -70,6 +77,16 @@ private class TestPlatform : IosPlatform {
     }
     override fun showLogin(kind: SignInKind, savedSignIn: SavedSignInPopup?, words: Words,
                            verifyCookie: (String, (Boolean) -> Unit) -> Unit, onCookie: (String) -> Unit) { callback = onCookie }
+    val studisLogin = Channel<Pair<List<SavedSignInPopup>, (IosStudisPage?, Boolean, (String?) -> Unit) -> Unit>>(1)
+    var clearedStudisCookies = 0
+    override fun showStudisLogin(savedSignIns: List<SavedSignInPopup>, words: Words,
+                                 verifyPage: (IosStudisPage?, Boolean, (String?) -> Unit) -> Unit) {
+        check(studisLogin.trySend(savedSignIns to verifyPage).isSuccess)
+    }
+    override fun clearStudisCookies(onComplete: () -> Unit) {
+        clearedStudisCookies++
+        onComplete()
+    }
 }
 
 class IosAccountsTest {
@@ -204,6 +221,85 @@ class IosAccountsTest {
             assertEquals("existing-library", services.library.value.connectionId)
             assertTrue(platform.secrets["digicampus"].orEmpty().contains("sid=existing"))
             assertTrue(platform.secrets["library"].orEmpty().contains("JSESSIONID=existing"))
+        } finally { scope.coroutineContext.job.cancelAndJoin(); client.close(); driver.close() }
+    }
+
+    @Test fun studisHandoffSavesAValidatedSessionAndSignOutClearsIt() = runBlocking {
+        withStudisAccount { accounts, platform ->
+            accounts.connectStudis(Words(false), expired = false)
+            val (popups, verify) = withTimeout(5_000) { platform.studisLogin.receive() }
+            assertEquals(listOf(SignInKind.STUDY, SignInKind.FLEXNOW), popups.map { it.kind })
+            suspend fun complete(page: IosStudisPage, explicit: Boolean): String? {
+                val result = CompletableDeferred<String?>()
+                verify(page, explicit) { result.complete(it) }
+                return withTimeout(5_000) { result.await() }
+            }
+            assertNotNull(complete(IosStudisPage(studisFixture.cookie, studisFixture.userAgent, "<form></form>", "{}"), explicit = true))
+            assertNull(platform.secrets["studis"])
+
+            val html = studisFixture.menu.joinToString("", prefix = "<div id='containerNav'>", postfix = "</div>") { call ->
+                """<a onclick="loadSimple('FrontControllerSS','${call.replace("&", "&amp;")}',true,1)">Menu</a>"""
+            }
+            assertNull(complete(IosStudisPage(studisFixture.cookie, studisFixture.userAgent, html, "{}"), explicit = false))
+            val saved = Json.decodeFromString<StudisSession>(assertNotNull(platform.secrets["studis"]))
+            assertEquals(studisFixture.copy(connectionId = saved.connectionId), saved)
+            assertTrue(accounts.signInSession.studis.state.value.connected)
+
+            accounts.signInSession.signOut()
+            assertNull(platform.secrets["studis"])
+            assertEquals(1, platform.clearedStudisCookies)
+            assertFalse(accounts.signInSession.studis.state.value.connected)
+        }
+    }
+
+    @Test fun restoresTheStudisSessionFromKeychain() = runBlocking {
+        withStudisAccount(remembered = studisFixture) { accounts, _ ->
+            val studis = accounts.signInSession.studis
+            assertTrue(studis.state.value.connected)
+            assertTrue(studis.refresh())
+            assertNotNull(studis.state.value.overview)
+        }
+    }
+
+    private val studisFixture = StudisSession("existing-studis", "JSESSIONID=fixture; _shibsession_x=fixture", "Fixture WebKit User-Agent",
+        listOf("Window=Termine&Event=termineSelektiert&sc1=101&sc2=AA01",
+            "Window=Studentendaten&Event=studentendatenSelektiert&sc1=102&sc2=AA02"))
+
+    private suspend fun withStudisAccount(remembered: StudisSession? = null, test: suspend (IosAccounts, TestPlatform) -> Unit) {
+        val driver = NativeSqliteDriver(CampusDatabase.Schema, ":memory:")
+        val store = SqlCampusStore(CampusDatabase(driver))
+        val studentData = "Window=Studentendaten&Event=anzeigenFuerStudfaecherSelektiert&sc1=103&sc2=AA03&studentfaecher=fixture"
+        val calls = (studisFixture.menu + studentData).map(::parseQueryString)
+        val client = HttpClient(MockEngine { request ->
+            assertEquals(STUDIS_HOME, request.url.toString())
+            assertEquals(HttpMethod.Post, request.method)
+            assertEquals(studisFixture.cookie, request.headers[HttpHeaders.Cookie])
+            assertEquals(studisFixture.userAgent, request.headers[HttpHeaders.UserAgent])
+            assertNull(request.headers["sec-ch-ua"])
+            val form = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+            assertEquals("FN2AJAX", form["reqMode"])
+            val expected = calls.single { it["Event"] == form["Event"] }
+            assertEquals(expected["sc1"], form["sc1"])
+            assertEquals(expected["sc2"], form["sc2"])
+            val fragment = if (form["Event"] == "studentendatenSelektiert") {
+                val fields = studentData.split('&').joinToString("") { field ->
+                    """<input type="hidden" name="${field.substringBefore('=')}" value="${field.substringAfter('=')}">"""
+                }
+                """<WorkHTMLParam TargetElement="#workColumn"><![CDATA[<form id="StudentfachSelektion">$fields</form>]]></WorkHTMLParam>"""
+            } else ""
+            respond("<XMLMsgClient>$fragment</XMLMsgClient>", headers = headersOf("Content-Type", "application/xml"))
+        })
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val platform = TestPlatform()
+        val account = Account("student-a", "Example Student", "student")
+        platform.secrets["digicampus"] = Json.encodeToString(SavedSession(account, "sid=existing"))
+        remembered?.let { platform.secrets["studis"] = Json.encodeToString(it) }
+        val services = CampusServicesRepository(store, DemoMensaProvider(), scope)
+        try {
+            val accounts = IosAccounts(platform, store, client, scope, services, { AppSettings() }, Dispatchers.Default,
+                initializeRestoredAccount = false)
+            withTimeout(5_000) { accounts.awaitReady() }
+            test(accounts, platform)
         } finally { scope.coroutineContext.job.cancelAndJoin(); client.close(); driver.close() }
     }
 

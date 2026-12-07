@@ -55,6 +55,17 @@ final class ZenUITests: XCTestCase {
         XCTAssertTrue(preview.waitForExistence(timeout: 30)); preview.tap()
         XCTAssertTrue(app.buttons["section-courses"].waitForExistence(timeout: 30))
     }
+    func testExamsShowsTheSampleAccountExplanation() {
+        let app = XCUIApplication(); preview(app)
+        app.descendants(matching: .any)["board-switcher"].tap()
+        let exams = app.descendants(matching: .any)["place-exams"]
+        XCTAssertTrue(exams.waitForExistence(timeout: 10))
+        exams.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Sign in once on the official university page.'"))
+            .firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Connect STUDIS"].exists)
+        evidence("sample-exams")
+    }
     private func materials(_ app: XCUIApplication) {
         preview(app); app.buttons["section-courses"].tap()
         XCTAssertTrue(app.staticTexts["Algorithmen und Datenstrukturen"].waitForExistence(timeout: 20))

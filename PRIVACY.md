@@ -6,18 +6,20 @@ below, which go straight from the app to each service.
 
 ## What stays on your device
 
-- **Sign-in sessions** for DigiCampus and the library. You sign in on the official pages. ZenCampus keeps the
+- **Sign-in sessions** for DigiCampus, STUDIS and the library. You sign in on the official pages. ZenCampus keeps the
   resulting sessions in Android Keystore-protected storage, the Secret Service keyring on Linux, the Keychain on macOS
   and iOS, or DPAPI-protected storage on Windows.
 - **Saved sign-ins** are optional. From the Study or Library sign-in popup, choose **Add account** to save a
-  university email or library number and password, with an optional label. Entries and their last-used times are
+  university email, FlexNow user name (RZ-Kennung) or library number and password, with an optional label. Entries and their last-used times are
   kept in this device’s secure storage, separate from whichever DigiCampus account is signed in. iOS uses
   device-only Keychain entries and Windows uses the local user profile. The app keeps passwords out of its cache,
   logs, crash reports and backups. It fills and submits each saved sign-in only on the official sign-in page for
   its saved site. The Authenticator step stays on your phone. Manage or remove entries in **Settings → Saved sign-ins**.
   DigiCampus sign-out offers to remove all entries and library disconnect offers to remove library entries.
   Both options are checked by default. Entries you keep stay on the device until you remove them.
-- **Cached content**: courses, timetable, messages, materials, loans, menus and your settings, so the app works offline.
+- **Cached content**: courses, timetable, messages, materials, exams, loans, menus and your settings, so the app works offline.
+  From STUDIS the app keeps only exams (offered, registered, results); it skips the personal details STUDIS shows on
+  the same page (address, phone numbers, date of birth).
   Signing out deletes that account's session and its cached data. Disconnecting the library leaves DigiCampus signed in.
 - **A diagnostic log**: short technical notes such as "refresh failed: offline". The app never writes names, course
   titles or content to it, and passwords, cookies, tokens, e-mail addresses, long IDs, the query part of web addresses
@@ -30,7 +32,8 @@ below, which go straight from the app to each service.
 | Service | When | What is sent |
 | --- | --- | --- |
 | DigiCampus (`digicampus.uni-augsburg.de`) | While you are signed in | Your session, to read and, when you confirm it, submit your study content |
-| Microsoft sign-in | While signing in to DigiCampus using a saved sign-in | Your saved university email and password go to Microsoft's sign-in page |
+| Microsoft sign-in | While signing in to DigiCampus or STUDIS using a saved sign-in | Your saved university email and password go to Microsoft's sign-in page |
+| STUDIS (`studiswebstud.zv.uni-augsburg.de`) | While STUDIS is connected | Your STUDIS session, with the browser identification it was created with (STUDIS ties the session to it), to read your exams and, when you confirm it, register for one or withdraw; a saved FlexNow user name and password on FlexNow's own sign-in page |
 | University library (`opac.bibliothek.uni-augsburg.de`) | When signing in with a saved library account, while connected, or when searching the catalogue | Your saved library number and password on the login page, your library session, or the search terms |
 | Studierendenwerk menus (`augsburg.my-mensa.de`) | When you view the Mensa | Nothing personal |
 | Faculty room plans (`itwiwi-scripts.wiwi.uni-augsburg.de`) | When you look for rooms | Nothing personal |

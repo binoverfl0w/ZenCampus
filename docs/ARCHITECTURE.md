@@ -15,6 +15,7 @@ what each platform supplies and what has been checked there.
 | `io.github.binoverfl0w.zencampus.data.digicampus` | The DigiCampus (Stud.IP JSON:API) client: `DigiCampusApi` (connection, retries, read limiter, pagination, verified writes), one class per area, the JSON mapper and HTML page parsers. |
 | `io.github.binoverfl0w.zencampus.data.study` | `CampusRepository` (cache engine, snapshot, lifecycle) and its areas: study sync, courses, coursework, community, messages, office hours, materials, material sync; the planner. |
 | `io.github.binoverfl0w.zencampus.data.services` | Library (catalogue, account) and Mensa repositories and providers. |
+| `io.github.binoverfl0w.zencampus.data.studis` | STUDIS (FlexNow 2): the protocol (`FlexNow`), page parsers, the provider with its single registration and withdrawal write, and `StudisRepository`. |
 | `io.github.binoverfl0w.zencampus.ui` | The app shell: `ZenApp`, navigation (`CampusNavigation`, typed `Screen`), board chrome and places, settings, quick search, copy (`Words`). |
 | `io.github.binoverfl0w.zencampus.ui.design` | The design system: theme, icons, buttons, lists, dialogs, feedback, `ContentState`. |
 | `io.github.binoverfl0w.zencampus.ui.study` | Study screens. |
@@ -48,8 +49,8 @@ checks notify about new items with a generic text, and nothing is pushed by a se
 
 ## Sessions and platforms
 
-`CampusSession` owns signing in (verifying the cookie), switching and signing out, preview mode, Vips cookie rotation
-and the library connection. Each app implements `SessionPlatform` for what differs: where credentials are stored and
+`CampusSession` owns signing in (verifying the cookie), switching and signing out, preview mode, Vips cookie rotation,
+the library connection and the account's STUDIS connection (`StudisRepository`, forgotten with the account). Each app implements `SessionPlatform` for what differs: where credentials are stored and
 what else changes with an account (notifications and workers on Android, keyring markers and reader windows on desktop).
 
 ## Sign-in and saved sign-ins
@@ -59,12 +60,38 @@ Sign-in always happens on the official pages in an in-app browser (Android WebVi
 DigiCampus is reached, the app reads the session cookie and `CampusSession` verifies it with a request before connecting
 the account.
 
-Saved sign-ins (`SavedSignIn`, `SavedSignInPopup`) are kept per popup kind (Study or Library) in the platform's secure
+Saved sign-ins (`SavedSignIn`, `SavedSignInPopup`) are kept per popup kind (Study, Library or FlexNow) in the platform's secure
 storage, apart from the account cache. A fill is a script injected only into a top-level page on an allowed origin:
-Microsoft's sign-in page for Study (`MicrosoftSignInAttempt`) and the OPAC `form#LoginBean` for Library
-(`LibrarySignInAttempt`). The origin is checked before injecting and again inside the script, values are passed as
+Microsoft's sign-in page for Study (`MicrosoftSignInAttempt`), the OPAC `form#LoginBean` for Library
+(`LibrarySignInAttempt`) and FlexNow's `form#loginForm` under `/FN2AUTH/` on the STUDIS host (`FlexNowSignInAttempt`).
+The STUDIS sign-in window offers both Study and FlexNow entries and shows the one for the page's form. The origin is checked before injecting and again inside the script, values are passed as
 escaped string literals, there is no bridge from the page back to the app, and each attempt submits a password once. A
 rejected password shows a notice and offers to update the entry. One-time code and number fields are never touched.
+
+## STUDIS
+
+STUDIS is FlexNow 2's student self-service. Every action is a form `POST` to `FN2SSS/FrontControllerSS` with
+`reqMode=FN2AJAX`, a `Window`, an `Event` and the `sc1`/`sc2` pair the server signed into the page; answers are
+`XMLMsgClient` documents whose `*HTMLParam` elements carry HTML fragments for page parts. Three properties shape the code:
+
+- The session is tied to the browser that signed in: its exact User-Agent and Chromium's `sec-ch-ua` client hint. The
+  sign-in browser reads both from the page (`CLIENT_HINTS_SCRIPT`) and `StudisSession` keeps them with the cookies.
+  On iOS, WKWebView supplies the User-Agent and an empty set of client hints. Its STUDIS cookie store is in memory,
+  and the verified session is saved to Keychain.
+- The start page cannot be loaded again (a `GET` returns to the sign-in), so the signed menu calls are taken from the
+  page the sign-in ends on and kept with the session; they stay valid for the session.
+- The exam basket exists only in the page. Registering is one `warenkorbAbschickenSelektiert` request with the basket
+  entry built exactly as the page's `KorbElement`; STUDIS reports each entry through `updateWarenkorbPrf(…, erfolg, …)`.
+  Withdrawing is the same request: a registered exam's offer carries the operation `Abmelden` (`op_ANmelden` to register).
+
+The provider only sends the read events it lists and the one submit; `register` reloads the module first, sends nothing
+when the offer changed, and reports an unclear answer as uncertain instead of retrying. STUDIS closes idle connections
+after a few seconds and the apps never repeat a `POST` themselves, so a read that loses its connection is read once
+more; the submit never is. `StudisRepository` runs one STUDIS call at a time, so a read that started before a
+registration cannot replace the overview read after it, and runs registrations in the app's scope, so leaving the
+screen does not cut one off. The overview is cached in the
+account's cache with a format number, so an app update that changes the parsers reads STUDIS again. STUDIS ends idle
+sessions after about half an hour; the screen then asks to sign in again.
 
 ## Writes
 
@@ -115,7 +142,9 @@ macOS) and notifications. Chromium starts only when a sign-in or Vips page opens
 unpacked into the user cache on first use. The JCEF wrapper and its native bundle are pinned in
 `desktopApp/build.gradle.kts` and the extraction folder (`chromium-152`) in `DesktopBrowser.kt`; update all three
 together. Browser cookies stay in memory; only the
-verified service session is stored. The Linux launcher (`desktopApp/packaging/zencampus`) reads the generated classpath
+verified service session is stored. Sign-in windows share Chromium's in-memory global context, so one university
+sign-on serves the next DigiCampus or STUDIS sign-in while the app runs; `forgetSignIns` wipes it when the account
+signs out or changes. Every other window has its own context. The Linux launcher (`desktopApp/packaging/zencampus`) reads the generated classpath
 and JVM options as they are and defaults Skiko to the software renderer.
 
 ## Logging

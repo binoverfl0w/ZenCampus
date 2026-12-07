@@ -63,6 +63,7 @@
         </receiver>
         <activity android:name=".LoginActivity" android:exported="false" />
         <activity android:name=".LibraryLoginActivity" android:exported="false" />
+        <activity android:name=".StudisLoginActivity" android:exported="false" />
         <activity android:name=".DocumentActivity" android:exported="false" />
         <activity android:name=".CampusPageActivity" android:exported="false" />
         <activity android:name=".SaveMaterialActivity" android:exported="false" />

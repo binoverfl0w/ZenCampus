@@ -3,6 +3,7 @@ package io.github.binoverfl0w.zencampus.desktop
 import io.github.binoverfl0w.zencampus.data.*
 import io.github.binoverfl0w.zencampus.data.study.CampusRepository
 import io.github.binoverfl0w.zencampus.model.*
+import io.github.binoverfl0w.zencampus.data.studis.FlexNowStudisProvider
 import io.github.binoverfl0w.zencampus.ui.Words
 import io.github.binoverfl0w.zencampus.ui.service
 import io.ktor.http.Url
@@ -39,7 +40,7 @@ import org.cef.handler.*
 import org.cef.misc.*
 import org.cef.network.*
 
-internal enum class SignInService { DIGICAMPUS, LIBRARY }
+internal enum class SignInService { DIGICAMPUS, LIBRARY, STUDIS }
 internal sealed interface BrowserPurpose {
     data class SignIn(val service: SignInService) : BrowserPurpose
     /** The signed-in DigiCampus browser: a Vips sheet for [course], or any page "Open in DigiCampus" names (no course). */
@@ -84,6 +85,24 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
     private var browserData: File? = null
     private val startup = Mutex()
     private var current: BrowserWindow? = null
+
+    init {
+        // Signing out or switching accounts must not let the next sign-in slide through on the previous sign-on.
+        container.onForgetSignIns = ::forgetSignIns
+    }
+
+    /**
+     * Deletes the cookies of the shared sign-in context (the university, Microsoft and STUDIS sign-ons): only those of
+     * [origin], or all of them.
+     */
+    suspend fun forgetSignIns(origin: String?) {
+        if (app == null || CefApp.getState() != CefApp.CefAppState.INITIALIZED) return
+        withContext(Dispatchers.Main) {
+            if (current?.signingIn == true) closeWindow()
+            CefCookieManager.getGlobalManager()?.deleteCookies(origin.orEmpty(), "")
+        }
+    }
+
     private suspend fun engine(): CefApp = startup.withLock {
         app ?: withContext(Dispatchers.IO) {
             CefAppBuilder().apply {
@@ -149,9 +168,14 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
     private inner class BrowserWindow(private val purpose: BrowserPurpose, private val expired: Boolean) {
         private val words = desktopWords(container.settings.value)
         val privateReader get() = purpose is BrowserPurpose.Campus
+        val signingIn get() = purpose is BrowserPurpose.SignIn
         private val scope = CoroutineScope(SupervisorJob(container.scope.coroutineContext[Job]) + Dispatchers.Main)
         private val frame = JFrame(when (purpose) {
-            is BrowserPurpose.SignIn -> if (purpose.service == SignInService.LIBRARY) "${words.service("library")} · ZenCampus" else "DigiCampus · ZenCampus"
+            is BrowserPurpose.SignIn -> when (purpose.service) {
+                SignInService.LIBRARY -> "${words.service("library")} · ZenCampus"
+                SignInService.STUDIS -> "STUDIS · ZenCampus"
+                SignInService.DIGICAMPUS -> "DigiCampus · ZenCampus"
+            }
             is BrowserPurpose.Campus -> "${purpose.title} · ZenCampus"
         })
         private val status = JTextArea(words.desktop("preparing"), 2, 0).apply {
@@ -160,7 +184,7 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
         private val address = JLabel(" ")
         private val content = JPanel(BorderLayout())
         private val continueButton = JButton(words.desktop("continue"))
-        private var signInPopup: SavedSignInPopup? = null
+        private val signInPopups = mutableListOf<Pair<SavedSignInPopup, DesktopSavedSignInBar>>()
         private var completedPage: String? = null
         private val backButton = JButton("← ${words.text("back")}")
         private var client: CefClient? = null
@@ -215,12 +239,18 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
                 try {
                     if (purpose is BrowserPurpose.SignIn) {
                         container.ready.first { it }
-                        val kind = if (purpose.service == SignInService.LIBRARY) SignInKind.LIBRARY else SignInKind.STUDY
-                        container.signInSession.openSavedSignIn(scope, kind, expired, words.service("saved_rejected"))?.let { popup ->
-                            signInPopup = popup
+                        // STUDIS uses the university Microsoft sign-in, and sometimes FlexNow's own form after it.
+                        val kinds = when (purpose.service) {
+                            SignInService.LIBRARY -> listOf(SignInKind.LIBRARY)
+                            SignInService.STUDIS -> listOf(SignInKind.STUDY, SignInKind.FLEXNOW)
+                            SignInService.DIGICAMPUS -> listOf(SignInKind.STUDY)
+                        }
+                        val bars = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false }
+                        for (kind in kinds) {
+                            val popup = container.signInSession.openSavedSignIn(scope, kind, expired, words.service("saved_rejected")) ?: continue
                             val bar = DesktopSavedSignInBar(popup, words, frame, { completedPage }, ::fillSavedSignIn)
-                            header.add(bar, BorderLayout.SOUTH)
-                            header.revalidate()
+                            signInPopups += popup to bar
+                            bars.add(bar)
                             scope.launch {
                                 popup.updates.collect {
                                     bar.refresh()
@@ -228,6 +258,9 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
                                 }
                             }
                         }
+                        header.add(bars, BorderLayout.SOUTH)
+                        showSavedSignInBars(currentUrl)
+                        header.revalidate()
                     }
                     val runtime = engine()
                     if (closed) return@launch
@@ -241,7 +274,11 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
                     }
                     var seed = ""
                     val entry = when (purpose) {
-                        is BrowserPurpose.SignIn -> if (purpose.service == SignInService.LIBRARY) LIBRARY_ACCOUNT else "$DIGICAMPUS_ORIGIN/index.php"
+                        is BrowserPurpose.SignIn -> when (purpose.service) {
+                            SignInService.LIBRARY -> LIBRARY_ACCOUNT
+                            SignInService.STUDIS -> STUDIS_ENTRY
+                            SignInService.DIGICAMPUS -> "$DIGICAMPUS_ORIGIN/index.php"
+                        }
                         is BrowserPurpose.Campus -> {
                             val session = container.vipsSession(purpose.scope) ?: run { close(); return@launch }
                             if (!purpose.preview) seed = session.cookie
@@ -256,7 +293,11 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
             scope.launch {
                 when (purpose) {
                     is BrowserPurpose.SignIn -> {
-                        val busy = if (purpose.service == SignInService.LIBRARY) container.libraryAuthBusy else container.authBusy
+                        val busy = when (purpose.service) {
+                            SignInService.LIBRARY -> container.libraryAuthBusy
+                            SignInService.STUDIS -> container.studis.authBusy
+                            SignInService.DIGICAMPUS -> container.authBusy
+                        }
                         busy.collect { continueButton.isEnabled = !it; if (it) showStatus(words.desktop("connecting")) }
                     }
                     is BrowserPurpose.Campus -> {
@@ -272,11 +313,24 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
                 handoff = SessionHandoff(scope,
                     readCookie = { cookieSnapshot },
                     verify = { _, explicit ->
-                        val target = if (purpose.service == SignInService.LIBRARY) LIBRARY_BASE else "$DIGICAMPUS_API/users/me"
-                        val cookie = readCookies(checkNotNull(browser), target); cookieSnapshot = cookie
-                        val ok = if (purpose.service == SignInService.LIBRARY) container.connectLibrary(cookie, explicit) else container.signIn(cookie, explicit)
+                        val view = checkNotNull(browser)
+                        val cookie = readCookies(view, cookieTarget(purpose.service)); cookieSnapshot = cookie
+                        val ok = when (purpose.service) {
+                            SignInService.LIBRARY -> container.connectLibrary(cookie, explicit)
+                            SignInService.DIGICAMPUS -> container.signIn(cookie, explicit)
+                            // STUDIS ties its session to this browser's User-Agent, and its start page (with the signed
+                            // menu) only exists as the page the sign-in ends on.
+                            SignInService.STUDIS -> view.url.startsWith(STUDIS_HOME) &&
+                                container.connectStudis(cookie, pageValue(view, "navigator.userAgent"),
+                                    pageValue(view, "document.documentElement.outerHTML"), explicit,
+                                    FlexNowStudisProvider.clientHints(pageValue(view, FlexNowStudisProvider.CLIENT_HINTS_SCRIPT)))
+                        }
                         if (!ok && !closed) {
-                            val error = if (purpose.service == SignInService.LIBRARY) container.libraryAuthError.value else container.authError.value
+                            val error = when (purpose.service) {
+                                SignInService.LIBRARY -> container.libraryAuthError.value
+                                SignInService.STUDIS -> container.studis.authError.value
+                                SignInService.DIGICAMPUS -> container.authError.value
+                            }
                             showStatus(if (error == FailureKind.AUTHENTICATION || error == null) words.desktop("finish_login") else words.failure(error))
                         }
                         ok
@@ -354,10 +408,10 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
                                 else if (isPreview()) "Sample exercises · no university requests" else "")
                             if (purpose is BrowserPurpose.SignIn) {
                                 completedPage = completed
+                                showSavedSignInBars(url)
                                 fillSavedSignIn()
                                 scope.launch {
-                                    val target = if (purpose.service == SignInService.LIBRARY) LIBRARY_BASE else "$DIGICAMPUS_API/users/me"
-                                    cookieSnapshot = readCookies(browser, target); handoff?.request()
+                                    cookieSnapshot = readCookies(browser, cookieTarget(purpose.service)); handoff?.request()
                                 }
                             } else if (purpose is BrowserPurpose.Campus && !purpose.preview) scope.launch {
                                 if (!container.updateVipsSession(purpose.scope, readCookies(browser, "$DIGICAMPUS_API/users/me")))
@@ -394,16 +448,20 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
                     return goBack || quit
                 }
             })
-            // Each window owns an independent in-memory context, including cookies and web storage.
-            // Its native context is disposed by CefBrowser when the window closes.
-            val context = CefRequestContext.createContext(null)
+            // DigiCampus and STUDIS sign-in windows share the in-memory global context, so the university sign-on from
+            // one serves the next while the app runs; it is wiped when the account changes and never written to disk.
+            // Every other window, the library sign-in included (its account is a separate one), owns an independent
+            // in-memory context, disposed by CefBrowser when the window closes.
+            val shared = purpose is BrowserPurpose.SignIn && purpose.service != SignInService.LIBRARY
+            val context = if (shared) CefRequestContext.getGlobalContext() else CefRequestContext.createContext(null)
             // The Linux native X11 child can render while ignoring Vips clicks under XWayland. Windows embeds the native
             // window well, and its off-screen view needs a Java OpenGL surface that machines without a GPU cannot start.
-            val offscreen = !isWindows && (purpose is BrowserPurpose.Campus || purpose is BrowserPurpose.SignIn && purpose.service == SignInService.DIGICAMPUS)
+            val offscreen = !isWindows && (purpose is BrowserPurpose.Campus || purpose is BrowserPurpose.SignIn && purpose.service != SignInService.LIBRARY)
             val view = cefClient.createBrowser("about:blank", offscreen, false, context)
             browser = view
             if (offscreen) enterForwarder = OffscreenEnterForwarder(view, scope)
-            if (offscreen && purpose is BrowserPurpose.Campus) wheelForwarder = OffscreenWheelForwarder(view, scope)
+            // Long pages (STUDIS, Vips) scroll; the off-screen view only gets the wheel through this forwarder.
+            if (offscreen) wheelForwarder = OffscreenWheelForwarder(view, scope)
             content.add(view.uiComponent, BorderLayout.CENTER)
             frame.validate()
             // Native creation must not depend on a future Swing paint, especially when replacing a window.
@@ -415,7 +473,15 @@ internal class DesktopBrowser(private val container: DesktopContainer) {
         private fun fillSavedSignIn() {
             val view = browser ?: return
             val page = completedPage ?: return
-            if (view.url == page) signInPopup?.scriptForPage(page)?.let { view.executeJavaScript(it, page, 0) }
+            if (view.url != page) return
+            signInPopups.forEach { (popup, _) -> popup.scriptForPage(page)?.let { view.executeJavaScript(it, page, 0) } }
+        }
+
+        /** With several kinds, only the bar for the current page's form is shown (the first one elsewhere). */
+        private fun showSavedSignInBars(url: String) {
+            if (signInPopups.size < 2) return
+            val matching = signInPopups.firstOrNull { (popup, _) -> popup.kind.origin(url) != null } ?: signInPopups.first()
+            signInPopups.forEach { (_, bar) -> bar.isVisible = bar === matching.second }
         }
 
         @Volatile private var cookieSnapshot = "pending" // A handoff always reads a fresh HttpOnly-inclusive snapshot.
@@ -588,6 +654,21 @@ internal suspend fun seedCookies(browser: CefBrowser, origin: String, header: St
         }
     }
 }
+private const val STUDIS_ENTRY = "$STUDIS_ORIGIN/FN2SSS/"
+
+/** The address whose cookies make up the session of [service]. */
+internal fun cookieTarget(service: SignInService): String = when (service) {
+    SignInService.LIBRARY -> LIBRARY_BASE
+    SignInService.STUDIS -> STUDIS_HOME
+    SignInService.DIGICAMPUS -> "$DIGICAMPUS_API/users/me"
+}
+
+/** Evaluates a JavaScript expression in the page and returns its string value (empty when there is none). */
+internal suspend fun pageValue(browser: CefBrowser, expression: String): String {
+    val result = browserCommand(browser, "Runtime.evaluate", buildJsonObject { put("expression", expression); put("returnByValue", true) })
+    return result["result"]?.jsonObject?.get("value")?.jsonPrimitive?.contentOrNull.orEmpty()
+}
+
 internal suspend fun readCookies(browser: CefBrowser, url: String): String {
     val result = browserCommand(browser, "Network.getCookies", buildJsonObject { putJsonArray("urls") { add(url) } })
     return result["cookies"]?.jsonArray.orEmpty().map { it.jsonObject }

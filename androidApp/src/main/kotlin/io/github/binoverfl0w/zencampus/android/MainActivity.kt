@@ -177,7 +177,11 @@ class MainActivity : ComponentActivity() {
                     serviceRequest = serviceRequest,
                     onBackHandler = { target.action = it; backEnabled = it != null }, appVersion = BuildConfig.VERSION_NAME,
                     maintenance = container.maintenance, signInSession = container.signInSession,
-                    signInForeground = resumed)
+                    signInForeground = resumed,
+                    onConnectStudis = {
+                        startActivity(Intent(this, StudisLoginActivity::class.java)
+                            .putExtra("expired", container.studis.state.value.sessionExpired))
+                    })
             }
         }
     }

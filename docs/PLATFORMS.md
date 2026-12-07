@@ -28,8 +28,10 @@ Windows desktop (x64; builds and tests in CI and in a Windows 11 VM, not yet tri
 | --- | --- | --- | --- | --- | --- |
 | DigiCampus sign-in | Verified | Verified | Verified | Verified (simulator) | Shared |
 | Library account sign-in | Verified | Verified | Shared | Fixtures | Shared |
+| STUDIS sign-in (session tied to the in-app browser's User-Agent and Chromium's `sec-ch-ua`) | Shared | Verified (live account, incl. FlexNow's own form) | Shared | Fixtures (session handoff and Keychain storage with a fake host) | Shared |
+| Desktop sign-in windows share one in-memory sign-on while the app runs (wiped on sign-out and account change) | — | Verified | Shared | — | Shared |
 | Saved session storage | Verified (Keystore) | Verified (Secret Service) | Verified (Keychain) | Verified (Keychain, simulator) | Fixtures (DPAPI, per Windows user; tested on the CI runner) |
-| Device-level saved Study and Library sign-ins, managed in Settings, with one automatic Study popup per expired session | Verified (Keystore and WebView; live library and Microsoft sign-in on a phone) | Shared (Secret Service and JCEF) | Fixtures (JCEF and native account chooser, fake vault) | Fixtures (WKWebView and native account chooser, simulator) | Shared (local DPAPI and JCEF) |
+| Device-level saved Study, Library and FlexNow (STUDIS) sign-ins, managed in Settings, with one automatic Study popup per expired session | Verified (Keystore and WebView; live library and Microsoft sign-in on a phone) | Shared (Secret Service and JCEF) | Fixtures (JCEF and native account chooser, fake vault) | Fixtures (WKWebView and native account chooser, simulator) | Shared (local DPAPI and JCEF) |
 | Offline cache and sign-out purge | Verified | Verified | Verified | Verified (simulator) | Shared |
 | Background refresh | Verified (WorkManager) | Verified (while running) | Shared | Fixtures (iOS decides when it runs) | Shared (while running) |
 | Reminders and notifications | Verified | Verified | Shared | Fixtures (permission prompt) | Shared (tray notification) |
@@ -42,6 +44,8 @@ Windows desktop (x64; builds and tests in CI and in a Windows 11 VM, not yet tri
 | Today, courses, inbox, forums, participants | Verified | Verified | Shared | Shared | Shared |
 | Calendar, planning, office-hours booking | Verified | Verified | Shared | Shared | Shared |
 | Calendar export (.ics) | Verified | Verified | Shared | Shared | Shared |
+| Exams from STUDIS: offered exams with windows, suggestions from DigiCampus courses, registrations, results | Shared | Verified (live account) | Shared | Fixtures (shared data tests and sample Exams screen) | Shared |
+| Exam registration and withdrawal (confirmed, sent once; STUDIS' answer shown) | Shared | Verified (live registrations and one withdrawal) | Shared | Shared | Shared |
 | Material download, preview, share | Verified | Verified | Verified (download and preview) | Fixtures (Quick Look, share sheet) | Shared |
 | Course sync into folders | Verified | Verified | Shared | Fixtures (Files folder or picked folder) | Shared |
 | Automatic sync | Verified | Verified | Shared | Partial (only with background refresh) | Shared |

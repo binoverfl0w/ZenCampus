@@ -6,7 +6,7 @@ import io.github.binoverfl0w.zencampus.ui.design.Symbol
 import io.github.binoverfl0w.zencampus.ui.design.Tone
 
 /** A board's secondary destinations, which live in the rail, the board sheet and quick search, not the bottom bar. */
-enum class BoardPlace { COURSEWORK, UPDATES, OFFICE_HOURS, DOWNLOADS, CALENDAR_EXPORT, RESERVATIONS }
+enum class BoardPlace { COURSEWORK, EXAMS, UPDATES, OFFICE_HOURS, DOWNLOADS, CALENDAR_EXPORT, RESERVATIONS }
 
 /** The places of [destination]'s board, with their badges and which one is open. */
 @Composable
@@ -19,6 +19,7 @@ internal fun boardPlaces(destination: CampusDestination, dueCount: Int, bookings
         CampusBoard.STUDY -> listOf(
             link(BoardPlace.COURSEWORK, "coursework", Symbol.TASK, words.study("coursework"),
                 screen is Screen.Coursework || screen is Screen.Task || screen is Screen.Assignment, if (dueCount > 0) "$dueCount" else "", Tone.WARN),
+            link(BoardPlace.EXAMS, "exams", Symbol.CHECK, words.exam("title"), screen is Screen.Exams),
             link(BoardPlace.UPDATES, "updates", Symbol.BELL, words.text("updates"),
                 screen is Screen.Updates || (screen == Screen.Section(CampusBoard.STUDY, "messages") && destination.inboxView == "updates")),
             link(BoardPlace.OFFICE_HOURS, "officehours", Symbol.PEOPLE, words.ui("office_hours"), screen is Screen.OfficeHours,

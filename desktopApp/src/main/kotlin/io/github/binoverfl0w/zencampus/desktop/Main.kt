@@ -235,7 +235,8 @@ fun main(args: Array<String>) {
                                         }, onDisconnectLibrary = { removeSaved -> container.disconnectLibrary(repository?.account?.demo == true, removeSaved) },
                                         onLibraryReminders = container::libraryReminders, serviceRequest = request, onRefreshHandler = { refresh = it },
                                         appVersion = release.version, maintenance = container.maintenance,
-                                        signInSession = container.signInSession, signInForeground = mainWindowActive && !closing)
+                                        signInSession = container.signInSession, signInForeground = mainWindowActive && !closing,
+                                        onConnectStudis = { browser.signIn(SignInService.STUDIS, container.studis.state.value.sessionExpired) })
                                 }
                             }
                         }
