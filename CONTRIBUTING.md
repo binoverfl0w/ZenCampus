@@ -4,7 +4,7 @@ Thanks for helping improve ZenCampus. For substantial changes, open an issue fir
 
 ## Set up
 
-- Install JDK 21, Android Studio or the Android SDK, and Android SDK platform 35.
+- Install JDK 21, Android Studio or the Android SDK, and Android SDK platform 37.2.
 - Clone the repository and open it in Android Studio, or use the included Gradle wrapper. Set `ANDROID_HOME` or create an untracked `local.properties` containing `sdk.dir=/path/to/Android/Sdk`.
 - For desktop requirements and the build commands for each platform, see the [README](README.md#build-from-source). iOS and macOS work needs a Mac with Xcode. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code fits together, and new features are written once in `shared/commonMain`.
 
