@@ -6,6 +6,10 @@ on:
   push:
     # Branches only: a release tag points at a commit CI has already checked, and release.yml builds it.
     branches: ['**']
+  # Pull requests from forks, which no push here covers. GitHub asks for approval before a first-time
+  # contributor's run starts, and a fork's run gets a read-only token and no secrets. Each job skips pull requests
+  # from branches in this repository, whose pushes already run the same checks.
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -19,6 +23,7 @@ concurrency:
 jobs:
   linux:
     name: Android and Linux
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -45,6 +50,7 @@ jobs:
 
   apple:
     name: iOS and macOS
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -87,6 +93,7 @@ jobs:
 
   windows:
     name: Windows
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
