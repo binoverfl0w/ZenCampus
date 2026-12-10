@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
@@ -31,7 +32,6 @@ import io.github.binoverfl0w.zencampus.ui.design.Symbol
 import io.github.binoverfl0w.zencampus.ui.design.ZenButton
 import io.github.binoverfl0w.zencampus.ui.design.ZenTheme
 import io.github.binoverfl0w.zencampus.ui.services.SavedSignInBar
-import java.util.Locale
 import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -70,7 +70,7 @@ class StudisLoginActivity : ComponentActivity() {
             val busy by container.studis.authBusy.collectAsState()
             val error by container.studis.authError.collectAsState()
             val words = Words(settings.language == AppLanguage.GERMAN ||
-                (settings.language == AppLanguage.SYSTEM && Locale.getDefault().language.startsWith("de")))
+                (settings.language == AppLanguage.SYSTEM && LocalLocale.current.language.startsWith("de")))
             ConfigureSystemBars(window, settings.theme)
             var browserError by remember { mutableStateOf(false) }
             var pageProgress by remember { mutableIntStateOf(0) }
