@@ -118,7 +118,7 @@ Every desktop build accepts `--data-dir <folder>` to run a separate profile with
 
 ## Build from source
 
-You need JDK 21 and the Android SDK with platform 35 (`sdk.dir` in an untracked `local.properties`, or `ANDROID_HOME`).
+You need JDK 21 and the Android SDK with platform 37.2 (`sdk.dir` in an untracked `local.properties`, or `ANDROID_HOME`).
 
 ```sh
 ./gradlew :androidApp:assembleDebug          # Android: androidApp/build/outputs/apk/debug/

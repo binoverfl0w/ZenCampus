@@ -25,7 +25,7 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@v4
         with:
-          packages: platform-tools platforms;android-35 build-tools;35.0.0
+          packages: platform-tools platforms;android-37.2 build-tools;37.0.0
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
@@ -53,7 +53,7 @@ jobs:
           ZENCAMPUS_UPDATE_REPO: ${{ github.repository }}
           ZENCAMPUS_CRASH_DSN: ${{ secrets.ZENCAMPUS_CRASH_DSN }}
           # The version installed above; the runner image also carries newer build-tools.
-          ZENCAMPUS_BUILD_TOOLS: 35.0.0
+          ZENCAMPUS_BUILD_TOOLS: 37.0.0
         run: ./scripts/package_release.sh
       - name: Remove the signing key
         if: always()

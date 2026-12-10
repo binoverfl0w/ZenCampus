@@ -1,11 +1,11 @@
 import com.android.build.api.artifact.SingleArtifact
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 fun releaseSetting(property: String, variable: String): String =
@@ -13,7 +13,8 @@ fun releaseSetting(property: String, variable: String): String =
 val releaseKeystore = providers.environmentVariable("ZENCAMPUS_KEYSTORE").orNull?.takeIf { file(it).isFile }
 android {
     namespace = "io.github.binoverfl0w.zencampus.android"
-    compileSdk = 35
+    compileSdk = 37
+    compileSdkMinor = 2
     defaultConfig {
         applicationId = "io.github.binoverfl0w.zencampus"
         minSdk = 26
@@ -44,8 +45,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+kotlin {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 /**
  * Writes the ID Sentry gives this build's R8 mapping into the APK, so crash reports can name it. The ID is the one
@@ -88,13 +91,13 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.ktor.okhttp)
     implementation(libs.sql.android)
-    implementation("androidx.compose.material3:material3:1.3.2")
-    implementation("androidx.compose.ui:ui-tooling-preview:1.9.4")
-    debugImplementation("androidx.compose.ui:ui-tooling:1.9.4")
+    implementation("androidx.compose.material3:material3:1.5.0")
+    implementation("androidx.compose.ui:ui-tooling-preview:1.13.1")
+    debugImplementation("androidx.compose.ui:ui-tooling:1.13.1")
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.espresso)
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.9.4")
-    debugImplementation("androidx.compose.ui:ui-test-manifest:1.9.4")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.13.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.13.1")
 }
